@@ -24,7 +24,8 @@ USE_STUB_LLM = _flag("PG_STUB_LLM", True)
 
 # ---- Model paths -----------------------------------------------------------
 # Vishnupriya's saved DistilBERT folder
-DETECTOR_PATH = os.getenv("PG_DETECTOR_PATH", "models/detector_model")
+DETECTOR_PATH = os.getenv(
+    "PG_DETECTOR_PATH", "Vishnupriya1234/promptguard-distilbert-detector")
 # Index of the "injection" class in the detector output (NeurAlchemy: 1 = malicious)
 INJECTION_LABEL_INDEX = int(os.getenv("PG_INJECTION_INDEX", "1"))
 
