@@ -19,8 +19,8 @@ def _flag(name: str, default: bool) -> bool:
 # ---- Mode switches ---------------------------------------------------------
 # True  = use fake keyword logic / canned replies (works on any laptop)
 # False = load the real models (use on Colab once models are ready)
-USE_STUB_DETECTOR = _flag("PG_STUB_DETECTOR", True)
-USE_STUB_LLM = _flag("PG_STUB_LLM", True)
+USE_STUB_DETECTOR = _flag("PG_STUB_DETECTOR", False)
+USE_STUB_LLM = _flag("PG_STUB_LLM", False)
 
 # ---- Model paths -----------------------------------------------------------
 # Vishnupriya's saved DistilBERT folder
