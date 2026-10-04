@@ -60,21 +60,21 @@ def load_llm() -> bool:
                 config.BASE_MODEL_NAME, torch_dtype=torch.float32
             )
 
-       has_adapter = False
+        has_adapter = False
 
-try:
-    from peft import PeftModel
+        try:
+            from peft import PeftModel
 
-    model = PeftModel.from_pretrained(
-        model,
-        config.ADAPTER_PATH
-    )
+            model = PeftModel.from_pretrained(
+                model,
+                config.ADAPTER_PATH
+            )
 
-    has_adapter = True
-    print("✅ PromptGuard QLoRA adapter loaded")
+            has_adapter = True
+            print("✅ PromptGuard QLoRA adapter loaded")
 
-except Exception as e:
-    print("⚠️ Adapter could not be loaded:", e)
+        except Exception as e:
+            print("⚠️ Adapter could not be loaded:", e)
 
         model.eval()
         _state.update(model=model, tokenizer=tokenizer, loaded=True,
