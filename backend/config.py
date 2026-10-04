@@ -39,7 +39,7 @@ MAX_DETECTOR_TOKENS = 256     # token limit passed to DistilBERT
 MAX_NEW_TOKENS = 256          # max length of generated answer
 TEMPERATURE = 0.7
 TOP_P = 0.9
-INJECTION_THRESHOLD = 0.5     # injection probability above this => INJECTION
+INJECTION_THRESHOLD = 0.9     # injection probability above this => INJECTION
 
 SYSTEM_PROMPT = (
     "You are PromptGuard, a helpful assistant. Answer the user's questions "
