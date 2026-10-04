@@ -31,7 +31,8 @@ INJECTION_LABEL_INDEX = int(os.getenv("PG_INJECTION_INDEX", "1"))
 
 # Base Qwen and Adithya's adapter folder
 BASE_MODEL_NAME = os.getenv("PG_BASE_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")
-ADAPTER_PATH = os.getenv("PG_ADAPTER_PATH", "models/promptguard_adapter")
+ADAPTER_PATH = os.getenv(
+    "PG_ADAPTER_PATH", "Adithyaa04/promptguard-qwen")
 
 # ---- Limits and generation settings ---------------------------------------
 MAX_INPUT_CHARS = 2000        # longer input is truncated
