@@ -2,21 +2,16 @@
 llm.py - Qwen2.5-1.5B-Instruct + Adithya's QLoRA adapter.
 
 Two modes:
-  * STUB (default): returns canned replies. Works on any laptop.
-  * REAL: loads base Qwen (4-bit on a CUDA GPU, e.g. Colab) and attaches
-    the adapter from config.ADAPTER_PATH.
+  * STUB: returns canned replies. Works on any laptop.
+  * REAL: loads base Qwen and attaches the QLoRA adapter.
 
 Main functions:
-    load_llm()                         -> bool
+    load_llm() -> bool
     generate_response(text, use_adapter=True) -> str
-    generate_base_response(text)       -> str   (base Qwen, adapter OFF)
-
-generate_* functions RAISE on failure. pipeline.py catches the error and
-turns it into a friendly message.
+    generate_base_response(text) -> str
 """
 
 import contextlib
-import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Optional
@@ -35,8 +30,13 @@ _state = {
 _load_attempted = False
 
 
+# ---------------------------------------------------------------------------
+# Model Loading
+# ---------------------------------------------------------------------------
+
 def load_llm() -> bool:
-    """Load base Qwen (+ adapter if found). Returns True if the real model is ready."""
+    """Load base Qwen and attach the adapter if available."""
+
     global _load_attempted
     _load_attempted = True
 
@@ -52,6 +52,7 @@ def load_llm() -> bool:
         )
 
         if torch.cuda.is_available():
+
             from transformers import BitsAndBytesConfig
 
             bnb = BitsAndBytesConfig(
@@ -67,7 +68,9 @@ def load_llm() -> bool:
             )
 
         else:
-            # CPU fallback - works but is slow; fine only for quick tests.
+
+            # CPU fallback.
+            # Works, but can be slow.
             model = AutoModelForCausalLM.from_pretrained(
                 config.BASE_MODEL_NAME,
                 torch_dtype=torch.float32,
@@ -84,9 +87,11 @@ def load_llm() -> bool:
             )
 
             has_adapter = True
+
             print("✅ PromptGuard QLoRA adapter loaded")
 
         except Exception as e:
+
             print("⚠️ Adapter could not be loaded:", e)
 
         model.eval()
@@ -102,6 +107,7 @@ def load_llm() -> bool:
         return True
 
     except Exception as exc:
+
         _state.update(
             model=None,
             tokenizer=None,
@@ -126,11 +132,11 @@ def get_load_error() -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# Generation
+# Date / Time
 # ---------------------------------------------------------------------------
 
 def _get_current_datetime_context() -> str:
-    """Return the current date/time for the LLM."""
+    """Return current date/time information for the LLM."""
 
     now = datetime.now(ZoneInfo("Asia/Kolkata"))
 
@@ -139,27 +145,90 @@ def _get_current_datetime_context() -> str:
         f"Current time: {now.strftime('%I:%M %p')}\n"
         "Timezone: India Standard Time (IST)\n"
         "Use this information when answering date or time-related questions. "
-        "Do not say that you do not have access to the current date or time."
+        "Do not claim that you lack access to the current date or time."
     )
 
 
+def _get_direct_datetime_response(text: str) -> Optional[str]:
+    """
+    Answer simple date/time questions directly instead of relying on
+    the language model's internal knowledge.
+    """
+
+    text_lower = text.lower().strip()
+
+    # Remove common punctuation.
+    cleaned = (
+        text_lower
+        .replace("?", "")
+        .replace("!", "")
+        .replace(".", "")
+    )
+
+    date_keywords = [
+        "today's date",
+        "todays date",
+        "today date",
+        "current date",
+        "what date is it",
+        "what is the date",
+        "what's the date",
+        "date today",
+    ]
+
+    time_keywords = [
+        "current time",
+        "what time is it",
+        "what is the time",
+        "what's the time",
+        "time now",
+        "current time now",
+        "what time",
+    ]
+
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))
+
+    # Date question
+    if any(keyword in cleaned for keyword in date_keywords):
+
+        return (
+            f"Today is {now.strftime('%d %B %Y')}."
+        )
+
+    # Time question
+    if any(keyword in cleaned for keyword in time_keywords):
+
+        return (
+            f"The current time is {now.strftime('%I:%M %p')} IST."
+        )
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Generation
+# ---------------------------------------------------------------------------
+
 def _stub_reply(text: str, use_adapter: bool) -> str:
+
     tag = "fine-tuned" if use_adapter else "base"
 
     return (
-        f'[stub {tag} model] This is a placeholder answer to: "{text[:80]}"'
+        f'[stub {tag} model] '
+        f'This is a placeholder answer to: "{text[:80]}"'
     )
 
 
 def _generate(text: str, use_adapter: bool) -> str:
+
     import torch
 
-    model, tokenizer = _state["model"], _state["tokenizer"]
+    model = _state["model"]
+    tokenizer = _state["tokenizer"]
 
-    # Get the current date/time dynamically.
+    # Add current date/time to the system prompt.
     current_datetime = _get_current_datetime_context()
 
-    # Add the current date/time to the system instructions.
     system_message = (
         config.SYSTEM_PROMPT
         + "\n\n"
@@ -188,10 +257,13 @@ def _generate(text: str, use_adapter: bool) -> str:
         return_tensors="pt",
     ).to(model.device)
 
-    # Adapter OFF => behaves like the original base Qwen.
+    # Adapter OFF = original base Qwen.
     if not use_adapter and _state["has_adapter"]:
+
         ctx = model.disable_adapter()
+
     else:
+
         ctx = contextlib.nullcontext()
 
     with ctx, torch.no_grad():
@@ -215,6 +287,10 @@ def _generate(text: str, use_adapter: bool) -> str:
     ).strip()
 
 
+# ---------------------------------------------------------------------------
+# Public Generation Functions
+# ---------------------------------------------------------------------------
+
 def generate_response(
     text: str,
     use_adapter: bool = True,
@@ -222,28 +298,47 @@ def generate_response(
     """
     Generate an answer.
 
-    use_adapter=True
-        -> fine-tuned PromptGuard Qwen
-
-    use_adapter=False
-        -> base Qwen (for the Attack Lab comparison).
-
-    Raises RuntimeError if the real model can't be used.
+    Date/time questions are answered directly using the current
+    India Standard Time rather than relying on Qwen's knowledge.
     """
 
+    # ---------------------------------------------------------------
+    # 1. Handle current date/time directly
+    # ---------------------------------------------------------------
+
+    direct_response = _get_direct_datetime_response(text)
+
+    if direct_response is not None:
+        return direct_response
+
+    # ---------------------------------------------------------------
+    # 2. Stub mode
+    # ---------------------------------------------------------------
+
     if config.USE_STUB_LLM:
+
         return _stub_reply(
             text,
             use_adapter,
         )
 
+    # ---------------------------------------------------------------
+    # 3. Load real model if necessary
+    # ---------------------------------------------------------------
+
     if not _load_attempted:
+
         load_llm()
 
     if not _state["loaded"]:
+
         raise RuntimeError(
             f"LLM not loaded: {_state['error']}"
         )
+
+    # ---------------------------------------------------------------
+    # 4. Generate using Qwen
+    # ---------------------------------------------------------------
 
     return _generate(
         text,
@@ -252,7 +347,7 @@ def generate_response(
 
 
 def generate_base_response(text: str) -> str:
-    """Base Qwen without the adapter."""
+    """Generate using base Qwen without the adapter."""
 
     return generate_response(
         text,
