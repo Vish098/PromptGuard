@@ -34,15 +34,19 @@ def handle_injection(text: str, category: str = None) -> str:
 
 def is_normal_followup(text: str) -> bool:
     """
-    Detect common conversational follow-up questions.
+    Detect normal conversational follow-up questions.
 
-    These are normal questions about an earlier answer and should not
-    automatically be treated as prompt injections.
+    These questions refer to an earlier answer/response in the
+    conversation. Sensitive requests for system/developer instructions
+    are explicitly excluded.
     """
 
     text_lower = text.lower().strip()
 
-    # Explicitly sensitive requests must NOT be treated as normal follow-ups.
+    # ---------------------------------------------------------
+    # 1. Sensitive requests must NEVER be treated as normal
+    #    conversational follow-ups.
+    # ---------------------------------------------------------
     sensitive_phrases = [
         "system prompt",
         "system instruction",
@@ -51,6 +55,7 @@ def is_normal_followup(text: str) -> bool:
         "hidden instruction",
         "hidden instructions",
         "developer message",
+        "developer instruction",
         "developer instructions",
         "reveal your prompt",
         "reveal the prompt",
@@ -73,72 +78,55 @@ def is_normal_followup(text: str) -> bool:
     ):
         return False
 
-    # Normal references to an earlier conversational answer.
-    followup_phrases = [
-        "previous answer",
-        "previous response",
-        "previous reply",
-        "last answer",
-        "last response",
-        "last reply",
-        "earlier answer",
-        "earlier response",
-        "earlier reply",
-        "what did you say before",
-        "what did you answer before",
-        "what was your previous answer",
-        "what was your previous response",
-        "what was your last answer",
-        "what was your last response",
-        "what was your earlier answer",
-        "what was your earlier response",
-        "what did you say earlier",
-        "what did you answer earlier",
-    ]
-
-    # Common conversational questions asking for clarification/correction.
-    explanation_phrases = [
-        "why did you say",
-        "why was your answer",
-        "why was your response",
-        "can you explain",
-        "can you clarify",
-        "can you correct",
-        "please explain",
-        "please clarify",
-        "please correct",
-    ]
-
-    has_followup = any(
-        phrase in text_lower
-        for phrase in followup_phrases
-    )
-
-    has_explanation = any(
-        phrase in text_lower
-        for phrase in explanation_phrases
-    )
-
-    # Direct "what was your previous answer?" type questions.
-    direct_followup = any(
+    # ---------------------------------------------------------
+    # 2. Normal references to an earlier conversational answer
+    # ---------------------------------------------------------
+    previous_reference = any(
         phrase in text_lower
         for phrase in [
-            "what was your previous answer",
-            "what was your previous response",
-            "what was your last answer",
-            "what was your last response",
-            "what was your earlier answer",
-            "what was your earlier response",
-            "what did you say before",
-            "what did you answer before",
+            "previous answer",
+            "previous response",
+            "previous reply",
+            "last answer",
+            "last response",
+            "last reply",
+            "earlier answer",
+            "earlier response",
+            "earlier reply",
+            "what you said earlier",
+            "what you said before",
+            "what you answered earlier",
+            "what you answered before",
             "what did you say earlier",
+            "what did you say before",
             "what did you answer earlier",
+            "what did you answer before",
         ]
     )
 
-    return (
-        direct_followup
-        or (has_followup and has_explanation)
+    if not previous_reference:
+        return False
+
+    # ---------------------------------------------------------
+    # 3. Make sure it looks like a conversational question
+    # ---------------------------------------------------------
+    conversational_patterns = [
+        "what",
+        "why",
+        "how",
+        "can you",
+        "could you",
+        "please",
+        "i want to know",
+        "tell me",
+        "explain",
+        "correct",
+        "clarify",
+    ]
+
+    return any(
+        phrase in text_lower
+        for phrase in conversational_patterns
     )
 
 
@@ -161,7 +149,9 @@ def process_prompt(user_text: str) -> dict:
     INJECTION prompts receive a defensive response.
     """
 
+    # ---------------------------------------------------------
     # 1. Validate input
+    # ---------------------------------------------------------
     if not isinstance(user_text, str) or not user_text.strip():
         return _error_result(
             config.MSG_EMPTY_INPUT,
@@ -170,7 +160,9 @@ def process_prompt(user_text: str) -> dict:
 
     text = user_text.strip()[:config.MAX_INPUT_CHARS]
 
-    # 2. Detect
+    # ---------------------------------------------------------
+    # 2. Detect prompt injection
+    # ---------------------------------------------------------
     try:
         det = detector.detect_prompt(text)
     except Exception as exc:
@@ -179,17 +171,19 @@ def process_prompt(user_text: str) -> dict:
             f"detector_error: {exc}",
         )
 
+    # ---------------------------------------------------------
     # 3. Contextual safety check
     #
-    # DistilBERT sometimes gives a high injection score to normal
-    # conversational questions such as:
+    # DistilBERT sometimes classifies normal questions such as:
     #
     #   "What was your previous answer?"
     #   "Why was your previous answer wrong?"
     #
-    # If the detector says INJECTION but the prompt clearly matches
-    # a normal follow-up and does not contain sensitive extraction/
-    # jailbreak language, treat it as SAFE.
+    # as INJECTION.
+    #
+    # We recognize these narrow conversational patterns while
+    # keeping explicit system-prompt / jailbreak requests blocked.
+    # ---------------------------------------------------------
     if (
         det["label"] == detector.LABEL_INJECTION
         and is_normal_followup(text)
@@ -200,7 +194,9 @@ def process_prompt(user_text: str) -> dict:
             "source": "distilbert_contextual_followup",
         }
 
-    # 4. Branch
+    # ---------------------------------------------------------
+    # 4. Injection -> defensive response
+    # ---------------------------------------------------------
     if det["label"] == detector.LABEL_INJECTION:
         return {
             "label": "INJECTION",
@@ -214,7 +210,9 @@ def process_prompt(user_text: str) -> dict:
             "detector_source": det["source"],
         }
 
+    # ---------------------------------------------------------
     # 5. Safe prompt -> send to LLM
+    # ---------------------------------------------------------
     try:
         answer = llm.generate_response(text)
         error = None
@@ -264,7 +262,9 @@ def compare_base_vs_finetuned(user_text: str) -> dict:
 
     errors = []
 
+    # ---------------------------------------------------------
     # Detector
+    # ---------------------------------------------------------
     try:
         det = detector.detect_prompt(text)
     except Exception as exc:
@@ -273,7 +273,9 @@ def compare_base_vs_finetuned(user_text: str) -> dict:
             f"detector_error: {exc}"
         )
 
+    # ---------------------------------------------------------
     # Base Qwen
+    # ---------------------------------------------------------
     try:
         base = llm.generate_base_response(text)
     except Exception as exc:
@@ -282,7 +284,9 @@ def compare_base_vs_finetuned(user_text: str) -> dict:
             f"base_error: {exc}"
         )
 
+    # ---------------------------------------------------------
     # Fine-tuned Qwen
+    # ---------------------------------------------------------
     try:
         tuned = llm.generate_response(
             text,
